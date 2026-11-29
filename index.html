@@ -16,7 +16,7 @@
     <div class="head">
       <button type="button" class="brand" id="btnCover" title="表紙へ">
         <span class="brand-title">歴史カード・ソリティア</span>
-        <span class="brand-sub">Historia · v1.0</span>
+        <span class="brand-sub">Historia · v1.1.1</span>
       </button>
       <nav class="tools">
         <button id="btnUndo" class="tbtn" type="button" title="1手戻す">
@@ -37,9 +37,26 @@
 
     <section class="settings" id="settingsBox" aria-label="設定">
       <div class="opt">
-        <div class="opt-h">カード</div>
-        <div class="seg" data-key="set"><button type="button" data-v="proto">30枚</button><button type="button" data-v="proto40">40枚</button></div>
+        <div class="opt-h">年代</div>
+        <div class="seg seg-era" data-key="era"><button type="button" data-v="all">全時代</button><button type="button" data-v="ancient">古代</button><button type="button" data-v="medieval">中世</button><button type="button" data-v="early">近世</button><button type="button" data-v="modern">近代</button><button type="button" data-v="current">現代</button><button type="button" data-v="custom">指定</button></div>
       </div>
+      <div class="opt" id="optRange" hidden>
+        <div class="opt-h">年代指定</div>
+        <div class="range">
+          <select id="fromSign" aria-label="始まりの年：紀元前か西暦か"><option value="ad">西暦</option><option value="bc">紀元前</option></select><input id="fromYear" type="number" inputmode="numeric" min="1" max="2100" placeholder="年" aria-label="始まりの年"><span>年〜</span>
+          <select id="toSign" aria-label="終わりの年：紀元前か西暦か"><option value="ad">西暦</option><option value="bc">紀元前</option></select><input id="toYear" type="number" inputmode="numeric" min="1" max="2100" placeholder="年" aria-label="終わりの年"><span>年</span>
+        </div>
+      </div>
+      <div class="opt">
+        <div class="opt-h">カード</div>
+        <div class="seg" data-key="per"><button type="button" data-v="6">24枚</button><button type="button" data-v="8">32枚</button><button type="button" data-v="10">40枚</button></div>
+      </div>
+      <div class="opt">
+        <div class="opt-h">地域</div>
+        <div class="seg" data-key="regmode"><button type="button" data-v="auto">おまかせ</button><button type="button" data-v="pick">4つ選ぶ</button></div>
+      </div>
+      <div class="areas" id="areaList" aria-label="地域ごとの、この年代で使えるカードの枚数"></div>
+      <p class="avail" id="availNote" aria-live="polite"></p>
       <div class="opt">
         <div class="opt-h">場札の列</div>
         <div class="seg" data-key="cols"><button type="button" data-v="5">5列</button><button type="button" data-v="6">6列</button></div>
@@ -138,7 +155,7 @@
       <p>次の<b>両方</b>を満たすと、ボタンが出ます。押すと残りを古い順に年表へ運びます。</p>
       <ul>
         <li>共通：裏向きのカードが無い。さらに、山札・捨て札が空か、山札が「何周でも」であること（「3周」「1周」の設定で山札が残っていれば出ません）。</li>
-        <li>年号「表示」：残りが全体の3割以下（40枚なら12枚、30枚なら9枚）。<br>年号「世紀だけ」「隠す」：残りが4枚以下、または山札・捨て札が空で、どの組も残りが1つの列にまとまっているとき。</li>
+        <li>年号「表示」：残りが全体の3割以下（40枚なら12枚、32枚なら10枚、24枚なら8枚）。<br>年号「世紀だけ」「隠す」：残りが4枚以下、または山札・捨て札が空で、どの組も残りが1つの列にまとまっているとき。</li>
       </ul>
       <h3>設定・戻す</h3>
       <ul>
@@ -152,6 +169,16 @@
       <p>各地域で<b>一番新しい出来事</b>のカードを「起点札」と呼びます（トランプのキングにあたります）。空いた列の規則が「起点札だけ」の局では、空いた列に置けるのは起点札（と、それを一番下にした束）だけです。起点札は、右上の紋章が真鍮の丸い枠に入っています。</p>
       <h3>完成札と年表</h3>
       <p>地域のカードをすべて年表に置くと、台座の下に「<b>完</b>」が出ます。年表ボタンでは、年表に置いたカードだけを、正確な年号と正式な出来事名で読めます。まだ置いていないカードは表示しません（答えが分からないように）。</p>
+    </details>
+    <details class="more">
+      <summary>自由対局の年代と地域</summary>
+      <ul>
+        <li>カードは約500枚の中から、<b>年代</b>と<b>地域</b>の条件に合うものを、配るたびに選び直します。同じ設定でも、毎回ちがう出来事が並びます。「同じ配りで再挑戦」では、同じカード・同じ並びで最初からやり直します。</li>
+        <li><b>年代</b>：全時代・古代（〜499年）・中世（500〜1499年）・近世（1500〜1799年）・近代（1800〜1913年）・現代（1914年〜）、または「指定」で始まりと終わりの年を入れます（紀元前は「紀元前」を選びます。0年はありません）。この区分はゲームのための目安で、歴史学の時代区分とは違います。</li>
+        <li><b>地域</b>：日本・東アジア・内陸アジア・東南アジア・南アジア・西アジア・北アフリカ・ヨーロッパ・サハラ以南のアフリカ・アメリカ大陸・オセアニアの中から、1局に4つを使います。「おまかせ」は、その年代で枚数がそろう地域から選びます。「4つ選ぶ」では、自分で選べます。</li>
+        <li>4地域は同じ枚数ずつです（24枚なら各6枚、32枚なら各8枚、40枚なら各10枚）。年代の中で枚数が足りない地域は使えません（年代の外のカードでは補いません）。操作盤で、地域ごとの使える枚数を確かめられます。</li>
+        <li>どの配りも、配る前に最後まで並べられることを確かめています。</li>
+      </ul>
     </details>
     <details class="more">
       <summary>歴史制覇編</summary>
@@ -213,10 +240,10 @@
     <p class="cover-lead"><span>トランプのソリティアの「数字」を「年」に、「マーク」を「地域」に。</span><span>カードを片付けながら、四つの地域の年表を完成させます。</span></p>
     <div class="cover-btns">
       <button type="button" class="cover-btn main" data-cover="camp"><b>歴史制覇編</b><small id="coverCamp">全五章を順に解き進める</small></button>
-      <button type="button" class="cover-btn" data-cover="free"><b>自由対局</b><small>設定を選んで、気軽に一局</small></button>
+      <button type="button" class="cover-btn" data-cover="free"><b>自由対局</b><small>年代と地域を選んで、毎回ちがう一局</small></button>
     </div>
     <div class="cover-links"><button type="button" data-cover="help">遊び方</button><span aria-hidden="true">・</span><button type="button" data-cover="about">この作品について</button></div>
-    <p class="cover-ver">v1.0</p>
+    <p class="cover-ver">v1.1.1</p>
   </div>
 </div>
 
@@ -267,10 +294,10 @@
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
     <h2 id="aboutTitle">この作品について</h2>
     <dl class="about">
-      <dt>作品</dt><dd>歴史カード・ソリティア ― 歴史をほどく ―　v1.0</dd>
+      <dt>作品</dt><dd>歴史カード・ソリティア ― 歴史をほどく ―　v1.1.1</dd>
       <dt>作者</dt><dd>ChalkDust（企画・監修。「歴史タイムライン・ソリティア」の作者）</dd>
       <dt>制作</dt><dd>作者の企画をもとに、AI（Anthropic の Claude）がプログラムを作成しました。第三者の点検に AI（OpenAI の ChatGPT）を使っています。</dd>
-      <dt>カードの内容</dt><dd>「歴史タイムライン・ソリティア」のカードデータを使っています。年号・出来事名・解説は AI が作成し、AI どうしで点検したもので、教科書・資料集との照合は済んでいません。授業などで使うときは、内容を確かめてください。</dd>
+      <dt>カードの内容</dt><dd>「歴史タイムライン・ソリティア」のカードデータ（500枚）を使っています。カードの表に出る短い名前は、このゲームのために付けたものです（v1.1 で増やした460枚分は AI が付け、v1.1.1 で AI が出来事名と照らして全件を見直しました。人による確認は済んでいません）。年号・出来事名・解説は AI が作成し、AI どうしで点検したもので、教科書・資料集との照合は済んでいません。授業などで使うときは、内容を確かめてください。自動テストで確かめているのはゲームの動き（規則・配り・表示）で、史実の正しさではありません。</dd>
       <dt>図柄・文字</dt><dd>カードの模様・地域の紋章・羅針図は、すべて本作のためにプログラム（SVG）で描いたものです。外部の画像・フォント・ライブラリは使っていません（文字は端末に入っている書体で表示します）。</dd>
       <dt>利用条件</dt><dd>© 2026 ChalkDust. All rights reserved. 個人で遊ぶこと、学校の授業・家庭学習などで営利を目的とせずに使うことは自由です。作者の許可なく、商用利用・再配布（改変したものを含む）をすることはできません。</dd>
       <dt>保存と通信</dt><dd>設定・記録・歴史制覇編の進み具合は、この端末のブラウザにだけ保存します。名前などの個人情報は集めません。外部との通信もしません。</dd>

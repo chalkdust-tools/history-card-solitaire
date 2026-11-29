@@ -1,4 +1,4 @@
-/* 歴史カード・ソリティア v1.0：画面と操作（v1.0 で表紙・歴史制覇編を追加） */
+/* 歴史カード・ソリティア v1.1：画面と操作（v1.0 で表紙・歴史制覇編、v1.1 で自由対局の年代・地域を追加、v1.1.1 で最終修正） */
 (function () {
   "use strict";
   const E = HCS.Engine;
@@ -33,7 +33,9 @@
   const MODE_SHORT = { year: "表示", century: "世紀だけ", none: "隠す" };
   const PASS_SHORT = { inf: "何周でも", 2: "3周まで", 0: "1周だけ" };
   const WIDE = window.matchMedia("(min-width: 900px) and (min-aspect-ratio: 1/1)");
-  const GAME_KEYS = ["set", "cols", "stack", "empty", "mode", "passes"]; // 配り直したときに使われる設定（通し番号は表示だけなので、すぐ切り替わる）
+  // 配り直したときに使われる設定（通し番号は表示だけなので、すぐ切り替わる）。v1.1：カードセット（set）の代わりに年代・地域・1地域の枚数
+  const GAME_KEYS = ["era", "from", "to", "per", "regions", "cols", "stack", "empty", "mode", "passes"];
+  const ERA_NAME = Object.fromEntries(E.ERAS.map((e) => [e.id, e.name]));
 
   /* ---------- 模様（SVG） ----------
    * 紋章は地域の定義（data/overlay/suits.json の emblem）で選ぶ。定義が無ければ id から（v0.5 までの4つ）。
@@ -54,6 +56,10 @@
       return `<svg ${NS} viewBox="0 0 24 24"><g fill="none" stroke="${c}" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 9c2.4-3 4.8-3 7.2 0s4.8 3 7.2 0 3.6-2 4.6-1"/><path d="M2.5 14c2.4-3 4.8-3 7.2 0s4.8 3 7.2 0 3.6-2 4.6-1"/><path d="M2.5 19c2.4-3 4.8-3 7.2 0s4.8 3 7.2 0 3.6-2 4.6-1"/></g></svg>`;
     if (kind === "star") // 八芒星
       return `<svg ${NS} viewBox="0 0 24 24"><path d="M12 2 13.9 8.1 20 6 15.9 10.9 22 12 15.9 13.1 20 18 13.9 15.9 12 22 10.1 15.9 4 18 8.1 13.1 2 12 8.1 10.9 4 6 10.1 8.1Z" fill="${c}"/></svg>`;
+    if (kind === "cross") { // 南十字（v1.1：オセアニア）
+      const st = (x, y, r) => `<path d="M${x} ${y - r}L${x + r * .32} ${y - r * .32} ${x + r} ${y} ${x + r * .32} ${y + r * .32} ${x} ${y + r} ${x - r * .32} ${y + r * .32} ${x - r} ${y} ${x - r * .32} ${y - r * .32}Z" fill="${c}"/>`;
+      return `<svg ${NS} viewBox="0 0 24 24">${st(12, 4.6, 3.4)}${st(12, 19.2, 3.6)}${st(5.4, 11.4, 3)}${st(18.4, 12.6, 2.8)}${st(15.2, 16, 1.6)}</svg>`;
+    }
     if (kind === "drum") // 太鼓
       return `<svg ${NS} viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7.5" ry="2.6" fill="${c}"/><path d="M4.5 6.4 7 19.4H17L19.5 6.4" fill="none" stroke="${c}" stroke-width="1.6"/><path d="M5.6 9 18.4 17M18.4 9 5.6 17" stroke="${c}" stroke-width="1"/></svg>`;
     if (kind === "yurt") // 天幕
@@ -141,9 +147,25 @@
   }
   // 場札の重ね方（v0.5）：標準は「異地域」。v0.4.1 までの保存設定には stack が無いので、標準が入る
   // 空列（v0.6）：標準は「自由」（v0.5 までと同じ）。「起点札」は比較試験用
-  const DEFAULTS = { mode: "year", passes: "inf", set: "proto40", cols: 5, stack: "suit", empty: "free", nums: "off", seenHelp: false };
-  const settings = Object.assign({}, DEFAULTS, load(STORE_SETTINGS, {}));
-  if (!DATA.sets[settings.set]) settings.set = "proto";
+  // v1.1：年代（era・年代指定の from/to）・地域（regions："auto"＝おまかせ、または4地域の id を「,」でつなぐ）・1地域の枚数（per）
+  const DEFAULTS = { mode: "year", passes: "inf", era: "all", from: null, to: null, per: 8, regions: "auto", pick: [], cols: 5, stack: "suit", empty: "free", nums: "off", seenHelp: false };
+  const savedSettings = load(STORE_SETTINGS, {}) || {};
+  const settings = Object.assign({}, DEFAULTS, savedSettings);
+  // v1.0 までの保存設定（カードセット set）を引き継ぐ：30枚→1地域8枚（32枚）、40枚→1地域10枚（40枚）。年代は全時代、地域はおまかせ
+  if (settings.set !== undefined) {
+    if (savedSettings.per === undefined) settings.per = settings.set === "proto40" ? 10 : 8;
+    delete settings.set;
+  }
+  if (!ERA_NAME[settings.era]) settings.era = DEFAULTS.era;
+  if (!E.RULES.freePer.includes(+settings.per)) settings.per = DEFAULTS.per;
+  settings.per = +settings.per;
+  settings.from = E.normYear(settings.from); settings.to = E.normYear(settings.to);
+  const FREE_IDS = E.freeSuits(DATA).map((s) => s.id);
+  settings.pick = (Array.isArray(settings.pick) ? settings.pick : []).filter((id, k, a) => FREE_IDS.includes(id) && a.indexOf(id) === k).slice(0, 4);
+  if (settings.regions !== "auto") {
+    const ids = String(settings.regions || "").split(",").filter((id) => FREE_IDS.includes(id));
+    settings.regions = ids.length ? ids.join(",") : "auto";
+  }
   if (!STACK_NAME[settings.stack]) settings.stack = DEFAULTS.stack;
   if (!EMPTY_NAME[settings.empty]) settings.empty = DEFAULTS.empty;
 
@@ -184,14 +206,36 @@
     E.RULES.stack = STACK_NAME[cfg.stack] ? cfg.stack : "color";
     E.RULES.empty = cfg.empty === "king" ? "king" : "free";
   }
-  useSuits(setOf(settings.set).suits);
-  const pickCfg = (o) => Object.fromEntries(GAME_KEYS.map((k) => [k, o[k]]));
+  useSuits(setOf("proto40").suits); // 最初の局を配るまでの仮の4地域
+  /** 設定から局の設定を作る（v1.1）。年代指定でないときは from/to を持たない。地域の id は決まった並びにそろえる */
+  function pickCfg(o) {
+    const cfg = Object.fromEntries(GAME_KEYS.map((k) => [k, o[k]]));
+    if (cfg.era !== "custom") { cfg.from = null; cfg.to = null; }
+    else { cfg.from = E.normYear(cfg.from); cfg.to = E.normYear(cfg.to); }
+    cfg.per = +cfg.per;
+    cfg.cols = +cfg.cols;
+    if (cfg.regions !== "auto") {
+      const ids = String(cfg.regions || "").split(",").filter(Boolean);
+      cfg.regions = E.FREE_ORDER.filter((id) => ids.includes(id)).concat(ids.filter((id) => !E.FREE_ORDER.includes(id))).join(",");
+    }
+    return cfg;
+  }
 
   /* ---------- ゲーム開始 ----------
    * cfg を省くと、いま選ばれている設定で配る。「同じ配り方で再挑戦」は、いまの局の設定（g.cfg）と番号で配り直す。
    */
   function start(seed, cfg) {
     return begin({ seed, cfg });
+  }
+  /** 年代の書き方（v1.1）：全時代／古代 など。年代指定は「前300〜300年」 */
+  function eraText(cfg, withRange) {
+    if (cfg.era === "custom") {
+      const r = E.eraRange(cfg);
+      return r[0] === null || r[1] === null ? "年代指定" : `${E.yearLabel(r[0]).replace(/年$/, "")}〜${E.yearLabel(r[1])}`;
+    }
+    const e = E.ERAS.find((x) => x.id === cfg.era) || E.ERAS[0];
+    if (!withRange || e.id === "all") return e.name;
+    return `${e.name}（${e.from === null ? "" : E.yearLabel(e.from).replace(/年$/, "")}〜${e.to === null ? "" : E.yearLabel(e.to)}）`;
   }
   /**
    * 歴史制覇編の章を始める（v1.0）。規則は章の設定で決まり、自由対局の設定は変えない。
@@ -212,18 +256,30 @@
     applyRules(cfg);
     let ng, set;
     try {
-      set = setOf(cfg.set);
-      if (set.problems.length) throw new Error(set.problems.join(" / "));
-      const ids = set.suits.map((s) => s.id);
-      if (o.stage) {
-        // 章の配り：添えてある解き方を、規則どおりの手で再生できることを確かめてから使う（engine の newGame）
-        if (!o.deal) throw new Error("章の配りがありません");
-        ng = E.newGame(set.cards, ids, { seed: o.deal.seed, mode: cfg.mode, deal: o.deal, undoLimit: o.stage.undo });
+      if (o.stage || cfg.set) {
+        // 決まったカードセット（歴史制覇編の章。テストでも使う）
+        set = setOf(cfg.set);
+        if (set.problems.length) throw new Error(set.problems.join(" / "));
+        const ids = set.suits.map((s) => s.id);
+        if (o.stage) {
+          // 章の配り：添えてある解き方を、規則どおりの手で再生できることを確かめてから使う（engine の newGame）
+          if (!o.deal) throw new Error("章の配りがありません");
+          ng = E.newGame(set.cards, ids, { seed: o.deal.seed, mode: cfg.mode, deal: o.deal, undoLimit: o.stage.undo });
+        } else {
+          ng = E.newGame(set.cards, ids, { seed, mode: cfg.mode, backups: BACKUPS[cfg.set + "|" + cfg.cols] || [] });
+        }
       } else {
-        ng = E.newGame(set.cards, ids, { seed, mode: cfg.mode, backups: BACKUPS[cfg.set + "|" + cfg.cols] || [] });
+        // 自由対局（v1.1）：年代・地域の条件から毎回カードを選び、解けると確かめた配りだけを使う。同じ配りで再挑戦なら、同じカードと番号で
+        const chk = E.freeCheck(DATA, cfg);
+        if (!chk.ok) { const err = new Error(chk.reason); err.code = "NO_CARDS"; throw err; }
+        ng = E.newFreeGame(DATA, cfg, seed, o.deck ? { deck: o.deck } : {});
+        set = ng.set;
       }
     } catch (e) {
-      toast(o.stage ? "この章の配りを読み込めませんでした。ページを開き直してください。" : "配り方を確かめられませんでした。もう一度「配る」を押してください。", "bad");
+      toast(o.stage ? "この章の配りを読み込めませんでした。ページを開き直してください。"
+        : e.code === "NO_CARDS" ? e.message
+        : e.code === "NO_DEAL" ? "時間内に、解けると確かめた配りを作れませんでした。もう一度「配る」を押すか、規則をゆるめてください（山札の周回を増やす・空いた列を自由に・枚数を減らす）。"
+        : "配り方を確かめられませんでした。もう一度「配る」を押してください。", "bad");
       if (g) applyRules(g.cfg);
       return false;
     }
@@ -236,7 +292,9 @@
     useSuits(set.suits);
     if (!SUIT[tlSuit]) tlSuit = SUIT_IDS[0];
     // 記録の区分。赤黒交互・空列自由は v0.4.1 までと同じ区分（記録を引き継ぐ）、ほかの規則は別に数える
-    g.settingsKey = [cfg.mode, cfg.passes, cfg.set, cfg.cols].join("|") + (cfg.stack === "color" ? "" : "|" + cfg.stack) + (cfg.empty === "king" ? "|king" : "");
+    // v1.1：自由対局の記録は「年代・1地域の枚数・地域の選び方」ごと（カードは毎回変わる）
+    const setPart = cfg.set || ["v11", cfg.era === "custom" ? `${cfg.from}~${cfg.to}` : cfg.era, cfg.per * 4, cfg.regions === "auto" ? "auto" : cfg.regions].join(":");
+    g.settingsKey = [cfg.mode, cfg.passes, setPart, cfg.cols].join("|") + (cfg.stack === "color" ? "" : "|" + cfg.stack) + (cfg.empty === "king" ? "|king" : "");
     sel = null; fx = {}; autoRunning = false; clearPending = false;
     el.warn.hidden = true;
     el.panel.classList.remove("open");
@@ -526,6 +584,13 @@
       el.info.innerHTML = `<div class="i-main"></div><div class="i-sub"></div>`;
       el.info.firstChild.textContent = `第${st.roman}章　${st.name}`;
       el.info.lastChild.textContent = st.lead + "　カードをタップして選び、置きたい場所をタップ（ドラッグも可）。";
+      return;
+    }
+    if (g && !g.camp && !g.cfg.set && !g.moves) {
+      // v1.1：この局の4地域と年代（毎回変わる）
+      el.info.innerHTML = `<div class="i-main areas-now"></div><div class="i-sub"></div>`;
+      el.info.firstChild.innerHTML = SUITS.map((s) => `<span class="chip" style="--suit:${s.color}">${emblem(s.id, "#fbf3df")}${escapeHtml(s.name)}</span>`).join("");
+      el.info.lastChild.textContent = `${eraText(g.cfg, true)}から各地域${g.cfg.per}枚。カードをタップして選び、置きたい場所をタップ（ドラッグも可）。`;
       return;
     }
     el.info.innerHTML = `<div class="i-sub">カードをタップして選び、置きたい場所をタップ（ドラッグも可）。選んだカードをもう一度タップすると年表へ送ります。</div>`;
@@ -1177,19 +1242,30 @@
   /* ---------- ボタン・設定 ---------- */
   const inProgress = () => g && g.moves > 0 && !g.finishedAt;
   function cfgText(cfg) {
-    return `${DATA.sets[cfg.set].keys.length}枚・${cfg.cols}列・${STACK_NAME[cfg.stack] || STACK_NAME.color}${cfg.empty === "king" ? "・" + EMPTY_NAME.king : ""}・${MODE_NAME[cfg.mode]}・${PASS_NAME[cfg.passes]}`;
+    const head = cfg.set ? `${DATA.sets[cfg.set].keys.length}枚` : `${eraText(cfg)}・${cfg.per * 4}枚${cfg.regions === "auto" ? "" : "・地域指定"}`;
+    return `${head}・${cfg.cols}列・${STACK_NAME[cfg.stack] || STACK_NAME.color}${cfg.empty === "king" ? "・" + EMPTY_NAME.king : ""}・${MODE_NAME[cfg.mode]}・${PASS_NAME[cfg.passes]}`;
   }
-  const isPending = () => g && GAME_KEYS.some((k) => String(settings[k]) !== String(g.cfg[k]));
+  const RULE_KEYS = ["cols", "stack", "empty", "mode", "passes"];
+  const isPending = () => {
+    if (!g) return false;
+    const now = pickCfg(settings);
+    const keys = g.cfg.set ? RULE_KEYS : GAME_KEYS; // 決まったカードセットの局（テストなど）は規則だけを比べる
+    return keys.some((k) => String(now[k]) !== String(g.cfg[k]));
+  };
+  /** 設定欄のボタンの値（v1.1：地域の「おまかせ／選ぶ」は regions から） */
+  const segVal = (o, key) => key === "regmode" ? (o.regions === "auto" ? "auto" : "pick") : o[key];
   /** 設定欄の表示：選んでいる値（on）と、いまの局の値（cur）。変更があれば「次に配るときから」と知らせる */
   function markSegs() {
     el.settings.querySelectorAll(".seg").forEach((seg) => {
       const key = seg.dataset.key;
+      const fixed = !!g && !!g.cfg.set;
       seg.querySelectorAll("button").forEach((b) => {
-        b.classList.toggle("on", b.dataset.v === String(settings[key]));
-        b.classList.toggle("cur", !!g && GAME_KEYS.includes(key) && b.dataset.v === String(g.cfg[key]));
+        b.classList.toggle("on", b.dataset.v === String(segVal(settings, key)));
+        b.classList.toggle("cur", !!g && (GAME_KEYS.includes(key) || key === "regmode") && !(fixed && !RULE_KEYS.includes(key)) && b.dataset.v === String(segVal(g.cfg, key)));
         b.setAttribute("aria-pressed", b.classList.contains("on") ? "true" : "false");
       });
     });
+    renderFreeOpts();
     const numsOk = g && g.mode === "year";
     $("optNums").classList.toggle("disabled", !numsOk);
     $("optNums").title = numsOk ? "" : "年号を表示する局だけで使えます";
@@ -1211,9 +1287,82 @@
   function newDeal() {
     if (autoRunning || tlOpen()) return;
     if (g && g.camp) { openToc(); return; } // 歴史制覇編では「目次」
+    // v1.1：年代・地域の条件でカードがそろわないときは、配る前に知らせる（範囲の外のカードで補わない）
+    const chk = E.freeCheck(DATA, pickCfg(settings));
+    if (!chk.ok) {
+      toast(chk.reason, "bad");
+      if (!WIDE.matches) { el.panel.classList.add("open"); el.now.setAttribute("aria-expanded", "true"); }
+      return;
+    }
     if (inProgress() && !confirm("いまの局をやめて、新しく配りますか？")) return;
     start();
   }
+  /* ---------- 自由対局の年代・地域（v1.1） ----------
+   * 年代：全時代・古代〜現代・年代指定（紀元前は「前」を選ぶ。0年は無い）。
+   * 地域：おまかせ（その年代で枚数がそろう地域から4つ）／選ぶ（ちょうど4つ）。地域ごとの使える枚数をいつでも見せる。
+   */
+  function renderFreeOpts() {
+    const cfg = pickCfg(settings);
+    $("optRange").hidden = cfg.era !== "custom";
+    const setYear = (signId, yearId, v) => {
+      const sg = $(signId), yr = $(yearId);
+      if (document.activeElement !== yr) yr.value = v === null ? "" : String(Math.abs(v));
+      if (document.activeElement !== sg && v !== null) sg.value = v < 0 ? "bc" : "ad";
+    };
+    setYear("fromSign", "fromYear", settings.from);
+    setYear("toSign", "toYear", settings.to);
+    const chk = E.freeCheck(DATA, cfg);
+    const pickMode = cfg.regions !== "auto";
+    const chosen = pickMode ? String(settings.regions).split(",").filter(Boolean) : [];
+    const list = $("areaList");
+    list.classList.toggle("pick", pickMode);
+    list.innerHTML = E.freeSuits(DATA).map((s) => {
+      const n = chk.counts[s.id] || 0, enough = n >= chk.per, on = chosen.includes(s.id);
+      const inner = `${emblemSvg(s.emblem, s.color)}<span class="an">${escapeHtml(s.name)}</span><span class="ac">${n}枚</span>`;
+      const cls = `area${enough ? "" : " short"}${on ? " on" : ""}`;
+      return pickMode
+        ? `<button type="button" class="${cls}" data-area="${s.id}" aria-pressed="${on}" title="${enough ? "" : "この年代のカードが" + chk.per + "枚に足りません"}">${inner}</button>`
+        : `<span class="${cls}">${inner}</span>`;
+    }).join("");
+    const note = $("availNote");
+    note.classList.toggle("bad", !chk.ok);
+    if (!chk.ok) note.textContent = chk.reason;
+    else if (pickMode) note.textContent = `選んだ4地域から、各${chk.per}枚を毎回選んで配ります。`;
+    else {
+      const names = E.freeSuits(DATA).filter((s) => chk.eligible.includes(s.id)).map((s) => s.name);
+      note.textContent = names.length === 4
+        ? `この年代で各${chk.per}枚そろうのは4地域（${names.join("、")}）。地域は毎回同じで、出来事が変わります。`
+        : `この年代で各${chk.per}枚そろう${names.length}地域から、毎回4地域を選びます。`;
+    }
+    el.settings.querySelector("[data-act=new]").classList.toggle("blocked", !chk.ok);
+  }
+  function setRangeFromInputs() {
+    const read = (signId, yearId) => {
+      const v = E.normYear($(yearId).value);
+      return v === null ? null : $(signId).value === "bc" ? -Math.abs(v) : Math.abs(v);
+    };
+    settings.from = read("fromSign", "fromYear");
+    settings.to = read("toSign", "toYear");
+    save(STORE_SETTINGS, settings);
+    markSegs();
+  }
+  ["fromSign", "fromYear", "toSign", "toYear"].forEach((id) => {
+    $(id).addEventListener("change", setRangeFromInputs);
+    $(id).addEventListener("input", setRangeFromInputs);
+  });
+  $("areaList").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-area]");
+    if (!b || tlOpen()) return;
+    const id = b.dataset.area;
+    let ids = String(settings.regions === "auto" ? "" : settings.regions).split(",").filter(Boolean);
+    if (ids.includes(id)) ids = ids.filter((x) => x !== id);
+    else if (ids.length >= 4) { toast("地域は4つまでです。ほかの地域を外してから選んでください。"); return; }
+    else ids.push(id);
+    settings.pick = ids.slice();
+    settings.regions = ids.length ? ids.join(",") : "";
+    save(STORE_SETTINGS, settings);
+    markSegs();
+  });
   $("btnUndo").addEventListener("click", () => {
     if (autoRunning || tlOpen()) return;
     doUndo();
@@ -1241,7 +1390,10 @@
     const seg = b.closest(".seg");
     if (seg) {
       const key = seg.dataset.key, v = b.dataset.v;
-      settings[key] = key === "cols" ? +v : v;
+      if (key === "regmode") {
+        // おまかせ ⇔ 選ぶ。選ぶときは前に選んだ地域を出す
+        settings.regions = v === "auto" ? "auto" : (settings.pick || []).join(",");
+      } else settings[key] = key === "cols" || key === "per" ? +v : v;
       save(STORE_SETTINGS, settings);
       markSegs();
       if (key === "nums") render(false); // 表示だけなので、いまの局にすぐ反映
@@ -1251,7 +1403,9 @@
     if (b.dataset.act === "retry") {
       if (autoRunning) return;
       if (inProgress() && !confirm("同じ配り方で、最初からやり直しますか？")) return;
-      start(g.seed, g.cfg);
+      // v1.1：自由対局は、同じカード（g.deck）と同じ番号で配り直す
+      if (g.deck) begin({ seed: g.seed, cfg: g.cfg, deck: g.deck });
+      else start(g.seed, g.cfg);
     }
     if (b.dataset.act === "help") el.help.hidden = false;
     if (b.dataset.act === "cover") showCover();
@@ -1374,7 +1528,7 @@
       if (g && g.camp) {
         if (inProgress() && !confirm("歴史制覇編のいまの局をやめて、自由対局を始めますか？")) return;
         el.cover.hidden = true; syncCoverInert();
-        start();
+        if (!start()) start(undefined, pickCfg(DEFAULTS));
       } else { el.cover.hidden = true; syncCoverInert(); }
     } else if (a === "help") el.help.hidden = false;
     else if (a === "about") el.about.hidden = false;
@@ -1437,13 +1591,14 @@
   window.HCS_UI = {
     get game() { return g; }, get autoRunning() { return autoRunning; }, get selection() { return sel; }, get clearPending() { return clearPending; },
     get suits() { return SUITS; }, setOf,
-    tlOpen, start, render, doAttempt, runAuto, settings, markSegs, openTimeline, closeTimeline, showClear,
+    tlOpen, start, begin, newDeal, pickCfg, render, doAttempt, runAuto, settings, markSegs, openTimeline, closeTimeline, showClear,
     get camp() { return camp; }, get campBroken() { return campBroken; }, startStage, showCover, openToc, showDefeat, showConquest, doUndo,
     hideCover() { el.cover.hidden = true; syncCoverInert(); },
   };
 
   // 起動：自由対局を1局配っておき、表紙を出す（長い説明は出さない。遊び方は表紙・操作盤から開ける）
-  start();
+  // v1.1：保存してある年代・地域でカードがそろわなければ、初期設定（全時代・おまかせ）で配る（設定はそのまま残す）
+  if (!start()) start(undefined, pickCfg(DEFAULTS));
   showCover();
   if (campBroken) toast("歴史制覇編の保存データの一部を読み込めなかったため、読める部分から続けます。", "bad");
 })();

@@ -377,7 +377,10 @@
       pos = dealPos(cards.length, suits, rng);
       tries = 1;
     } else {
-      while (tries < RULES.maxDealTries) {
+      const maxTries = opts.maxTries || RULES.maxDealTries;
+      while (tries < maxTries) {
+        // v1.1.1：自由対局の時間の上限（opts.deadline）を過ぎたら、新しい配り方を試さない（試し中の1回の探索は4万局面で止まる）
+        if (tries > 0 && opts.deadline && Date.now() > opts.deadline) break;
         tries++;
         const cand = dealPos(cards.length, suits, rng);
         if (solve(cards, cand, RULES.solveLimit).result === "win") { pos = cand; dealCheck = "win"; break; }
@@ -845,6 +848,164 @@
     };
   }
 
+  /* ---------- 自由対局：年代・地域から毎回カードを選ぶ（v1.1） ----------
+   * 1局は4地域・各地域同じ枚数（per）。年代の範囲の中のカードだけを使い、範囲の外のカードで補わない。
+   * 配りは newGame と同じく「解けると確かめたもの」だけを返す。確かめられなければカードを選び直し、
+   * 選び直しの回数と時間に上限を設ける（ブラウザを長く止めないため）。
+   */
+  const ERAS = [
+    { id: "all", name: "全時代", from: null, to: null },
+    { id: "ancient", name: "古代", from: null, to: 499 },
+    { id: "medieval", name: "中世", from: 500, to: 1499 },
+    { id: "early", name: "近世", from: 1500, to: 1799 },
+    { id: "modern", name: "近代", from: 1800, to: 1913 },
+    { id: "current", name: "現代", from: 1914, to: null },
+    { id: "custom", name: "年代指定", from: null, to: null },
+  ];
+  const ERA = Object.fromEntries(ERAS.map((e) => [e.id, e]));
+  // 自由対局の地域の並び（年表・完成札の並び）。東から西へ、最後に大西洋の向こう
+  const FREE_ORDER = ["jp", "eas", "cas", "sea", "sas", "was", "eu", "ssa", "ame", "oce"];
+  Object.assign(RULES, {
+    freePer: [6, 8, 10],          // 1地域あたりの枚数の選択肢（24・32・40枚）
+    freeMaxDecks: 12,             // カードを選び直す回数の上限
+    freeTriesPerDeck: 10,         // 1つのカードの組で配り直す回数の上限
+    freeBudgetMs: 6000,           // 配りを探す時間の上限（ミリ秒）
+  });
+  /** 年代指定の値をそろえる：年は0以外の整数。0は使えない（西暦には0年が無い） */
+  function normYear(v) {
+    if (v === null || v === undefined || v === "") return null;
+    const n = Math.trunc(Number(v));
+    return Number.isFinite(n) && n !== 0 ? n : null;
+  }
+  /** 局の設定から年代の範囲 [from, to]（null は「端まで」）。年代指定で開始と終了が逆なら入れ替える */
+  function eraRange(cfg) {
+    const e = ERA[cfg && cfg.era] || ERA.all;
+    if (e.id !== "custom") return [e.from, e.to];
+    let a = normYear(cfg.from), b = normYear(cfg.to);
+    if (a !== null && b !== null && a > b) [a, b] = [b, a];
+    return [a, b];
+  }
+  const inRange = (y, r) => (r[0] === null || y >= r[0]) && (r[1] === null || y <= r[1]);
+  function freeSuits(data) {
+    const all = (data.suits || []).filter((s) => s.free);
+    return FREE_ORDER.map((id) => all.find((s) => s.id === id)).filter(Boolean)
+      .concat(all.filter((s) => !FREE_ORDER.includes(s.id)));
+  }
+  const freeSort = (ids) => FREE_ORDER.filter((id) => ids.includes(id)).concat(ids.filter((id) => !FREE_ORDER.includes(id)));
+  /** 年代の範囲で使えるカード：{suits, byArea: {id: [card...]}, counts: {id: n}} */
+  function freePool(data, range) {
+    const suits = freeSuits(data);
+    const byArea = Object.fromEntries(suits.map((s) => [s.id, []]));
+    (data.cards || []).forEach((c) => { if (byArea[c.area] && inRange(c.year, range)) byArea[c.area].push(c); });
+    const counts = Object.fromEntries(suits.map((s) => [s.id, byArea[s.id].length]));
+    return { suits, byArea, counts };
+  }
+  /**
+   * 配る前の確かめ：この設定で4地域そろうか。
+   * 返り値 {ok, range, per, counts, eligible: [id...], chosen: [id...]|null, reason}
+   */
+  function freeCheck(data, cfg) {
+    const range = eraRange(cfg);
+    const per = RULES.freePer.includes(+cfg.per) ? +cfg.per : RULES.freePer[1];
+    const pool = freePool(data, range);
+    const eligible = pool.suits.filter((s) => pool.counts[s.id] >= per).map((s) => s.id);
+    const out = { ok: false, range, per, counts: pool.counts, eligible, chosen: null, reason: "" };
+    const nm = (id) => pool.suits.find((s) => s.id === id).name;
+    if (cfg.era === "custom" && (range[0] === null || range[1] === null)) { out.reason = "年代の始まりと終わりを、0以外の年で入れてください。"; return out; }
+    if (cfg.regions && cfg.regions !== "auto") {
+      const ids = String(cfg.regions).split(",").filter(Boolean);
+      const uniq = [...new Set(ids)].filter((id) => pool.counts[id] !== undefined);
+      if (uniq.length !== 4) { out.reason = `地域をちょうど4つ選んでください（いま${uniq.length}つ）。`; return out; }
+      const short = uniq.filter((id) => pool.counts[id] < per);
+      if (short.length) {
+        out.reason = `${short.map((id) => `${nm(id)}（${pool.counts[id]}枚）`).join("・")}は、この年代のカードが${per}枚に足りません。` + freeHint(data, cfg, per, uniq);
+        return out;
+      }
+      out.ok = true; out.chosen = freeSort(uniq);
+      return out;
+    }
+    if (eligible.length < 4) {
+      out.reason = `この年代で${per}枚以上ある地域は${eligible.length}つだけです（4つ必要）。` + freeHint(data, cfg, per, null);
+      return out;
+    }
+    out.ok = true;
+    return out;
+  }
+  /** v1.1.1：足りないときの案内。枚数を減らせば遊べるか、全時代なら遊べるか、どちらでも無理か（範囲の外のカードでは補わない） */
+  function freeHint(data, cfg, per, ids) {
+    const fits = (range, p) => {
+      const c = freePool(data, range).counts;
+      return ids ? ids.every((id) => (c[id] || 0) >= p) : Object.values(c).filter((n) => n >= p).length >= 4;
+    };
+    const range = eraRange(cfg);
+    const less = RULES.freePer.filter((p) => p < per && fits(range, p)).pop();
+    if (less) return `カードを${less * 4}枚（1地域${less}枚）にすれば、この年代で遊べます。`;
+    if (cfg.era !== "all" && fits(eraRange({ era: "all" }), per)) return "年代を広げると遊べます（全時代なら遊べます）。";
+    if (ids) {
+      const all = freePool(data, eraRange({ era: "all" })).counts;
+      const never = ids.filter((id) => (all[id] || 0) < RULES.freePer[0]);
+      if (never.length) return `${never.map((id) => freeSuits(data).find((s) => s.id === id).name).join("・")}は全時代でも${RULES.freePer[0]}枚に足りないため、選べません。ほかの地域を選んでください。`;
+      return "年代を広げるか、ほかの地域を選んでください。";
+    }
+    return "年代を広げてください。";
+  }
+  /** カードを選ぶ：地域（おまかせなら使える地域から4つ）と、各地域 per 枚。{suits: [id...4], keys: [key...]} */
+  function drawDeck(data, cfg, rng) {
+    const chk = freeCheck(data, cfg);
+    if (!chk.ok) throw new Error(chk.reason);
+    const pool = freePool(data, chk.range);
+    const order = freeSort(chk.chosen || shuffle(chk.eligible.slice(), rng).slice(0, 4));
+    const keys = [];
+    order.forEach((id) => shuffle(pool.byArea[id].slice(), rng).slice(0, chk.per).forEach((c) => keys.push(c.key)));
+    return { suits: order, keys };
+  }
+  /** 選んだカードから、buildSet と同じ形のカードセットを作る。赤黒は4地域に赤2・黒2を割り当て直す */
+  function deckSet(data, deck) {
+    const cat = Object.fromEntries((data.suits || []).map((s) => [s.id, s]));
+    const ids = deck.suits.slice();
+    const isRed = (id) => !!cat[id] && cat[id].group === "red";
+    const natRed = ids.filter(isRed);
+    const red = natRed.length === 2 ? natRed : ids.slice().sort((a, b) => (isRed(a) ? 0 : 1) - (isRed(b) ? 0 : 1)).slice(0, 2);
+    const refs = ids.map((id) => ({ id, group: red.includes(id) ? "red" : "black", regions: [] }));
+    const index = new Map((data.cards || []).map((c) => [c.key, c]));
+    const assign = {};
+    deck.keys.forEach((k) => { const c = index.get(k); if (c) assign[k] = c.area; });
+    const tmp = Object.assign({}, data, { sets: { _deck: { name: "自由対局", suits: refs, keys: deck.keys, assign } } });
+    const set = buildSet(tmp, "_deck");
+    deck.keys.forEach((k) => { const c = index.get(k); if (c && !ids.includes(c.area)) set.problems.push("地域の合わないカード: " + k); });
+    return set;
+  }
+  /**
+   * 自由対局の局を作る。cfg：{era, from, to, per, regions, mode}。RULES（列・重ね方・空列・山札）は呼ぶ側で設定済み。
+   * opts.deck を渡すと、そのカードと seed で配り直す（同じ配りで再挑戦）。
+   * 返り値は newGame の局に deck・set・deckTries・dealMs を足したもの。見つからなければ例外（code "NO_DEAL"）。
+   */
+  function newFreeGame(data, cfg, seed, opts) {
+    opts = opts || {};
+    const t0 = Date.now();
+    const budget = opts.budgetMs || RULES.freeBudgetMs;
+    const maxDecks = opts.deck ? 1 : (opts.maxDecks || RULES.freeMaxDecks);
+    let lastErr = null;
+    for (let k = 0; k < maxDecks; k++) {
+      if (k > 0 && Date.now() - t0 > budget) break;
+      const s = ((seed >>> 0) + k * 104729) >>> 0 || 1;
+      const deck = opts.deck || drawDeck(data, cfg, mulberry32(s ^ 0x5bd1e995));
+      const set = deckSet(data, deck);
+      if (set.problems.length) throw new Error(set.problems.join(" / "));
+      try {
+        // 同じ配りで再挑戦（opts.deck）は、前に見つかった配り方まで必ずたどるので時間の上限を付けない
+        const g = newGame(set.cards, set.suits.map((x) => x.id), { seed: s, mode: cfg.mode, maxTries: RULES.freeTriesPerDeck, deadline: opts.deck ? 0 : t0 + budget });
+        return Object.assign(g, { seed: s, deck: { suits: deck.suits.slice(), keys: deck.keys.slice() }, set, deckTries: k + 1, dealMs: Date.now() - t0 });
+      } catch (e) {
+        lastErr = e;
+        if (opts.deck) throw e;
+      }
+    }
+    const err = new Error("時間内に、解けることを確かめた配りを作れませんでした" + (lastErr ? "（" + lastErr.message + "）" : ""));
+    err.code = "NO_DEAL";
+    throw err;
+  }
+
   HCS.Engine = {
     RULES, century, centuryLabel, yearLabel, fnv1a, cardKey, mulberry32, shuffle,
     dealPos, dealFromOrder, isCompleteDeal, clonePos, solve, hasAnyMove, newGame, attempt, draw, undo,
@@ -853,6 +1014,7 @@
     getRun, isVisible, isPlaced, yearKnown, stars, isWonPos, passesLeft,
     startCards, endCards, isEndCard, foundationStart, buildSet,
     encodeMove, verifyPath, dealOrder, undosLeft, isDefeat,
+    ERAS, FREE_ORDER, eraRange, normYear, freeSuits, freePool, freeCheck, drawDeck, deckSet, newFreeGame,
     _solverMoves: solverMoves, _applySolverMove: applySolverMove,
   };
 })(typeof window !== "undefined" ? window : globalThis);
