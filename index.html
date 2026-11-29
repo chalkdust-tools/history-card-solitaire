@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10291f">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; object-src 'none'">
+<title>歴史カード・ソリティア ― 歴史をほどく ―</title>
+<meta name="description" content="トランプのソリティアの数字を「年」に、マークを「地域」に置き換えたカードゲーム。カードを片付けながら、4つの地域の歴史年表を完成させます。">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app" id="app">
+  <!-- 操作盤：PC・iPad横画面では左に常設、スマートフォンでは上の見出しと折りたたみの設定欄になる -->
+  <aside class="panel" id="panel">
+    <div class="head">
+      <button type="button" class="brand" id="btnCover" title="表紙へ">
+        <span class="brand-title">歴史カード・ソリティア</span>
+        <span class="brand-sub">Historia · v1.0</span>
+      </button>
+      <nav class="tools">
+        <button id="btnUndo" class="tbtn" type="button" title="1手戻す">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h9.5a5.5 5.5 0 0 1 0 11H9"/><path d="M9 5.5 4.5 10 9 14.5"/></svg><span>戻す</span><small class="tb-n" id="undoN" hidden></small>
+        </button>
+        <button id="btnNew" class="tbtn" type="button" title="新しく配る">
+          <svg viewBox="0 0 24 24" aria-hidden="true" id="newIcon"><rect x="3.5" y="6" width="10" height="14" rx="1.6"/><rect x="10.5" y="3.5" width="10" height="14" rx="1.6"/></svg><span id="newLabel">配る</span>
+        </button>
+        <button id="btnTimeline" class="tbtn" type="button" title="年表を見る（年表に置いたカード）">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5h11.5a2 2 0 0 1 2 2V19a1.5 1.5 0 0 1-1.5 1.5H6"/><path d="M6 4.5a2 2 0 0 0-2 2V18a2.5 2.5 0 0 0 2.5 2.5"/><path d="M9 9h7M9 12.5h7M9 16h4"/></svg><span>年表</span>
+        </button>
+      </nav>
+    </div>
+
+    <button type="button" class="now" id="now" aria-expanded="false" aria-controls="settingsBox">
+      <span class="now-h">この局</span><span class="now-v" id="nowText"></span><span class="now-mark" aria-hidden="true">▾</span>
+    </button>
+
+    <section class="settings" id="settingsBox" aria-label="設定">
+      <div class="opt">
+        <div class="opt-h">カード</div>
+        <div class="seg" data-key="set"><button type="button" data-v="proto">30枚</button><button type="button" data-v="proto40">40枚</button></div>
+      </div>
+      <div class="opt">
+        <div class="opt-h">場札の列</div>
+        <div class="seg" data-key="cols"><button type="button" data-v="5">5列</button><button type="button" data-v="6">6列</button></div>
+      </div>
+      <div class="opt">
+        <div class="opt-h">重ね方</div>
+        <div class="seg" data-key="stack"><button type="button" data-v="color">赤黒交互</button><button type="button" data-v="suit">異地域</button><button type="button" data-v="any">年代順のみ</button></div>
+      </div>
+      <div class="opt">
+        <div class="opt-h">空いた列</div>
+        <div class="seg" data-key="empty"><button type="button" data-v="free">自由</button><button type="button" data-v="king">起点札だけ</button></div>
+      </div>
+      <div class="opt">
+        <div class="opt-h">年号</div>
+        <div class="seg" data-key="mode"><button type="button" data-v="year">表示</button><button type="button" data-v="century">世紀だけ</button><button type="button" data-v="none">隠す</button></div>
+      </div>
+      <div class="opt">
+        <div class="opt-h">山札</div>
+        <div class="seg" data-key="passes"><button type="button" data-v="inf">何周でも</button><button type="button" data-v="2">3周</button><button type="button" data-v="0">1周</button></div>
+      </div>
+      <div class="opt" id="optNums">
+        <div class="opt-h">通し番号<small>試験</small></div>
+        <div class="seg" data-key="nums"><button type="button" data-v="on">表示</button><button type="button" data-v="off">なし</button></div>
+      </div>
+      <p class="pending" id="pending" hidden>変更は、次に配るときから使われます。</p>
+      <div class="actions">
+        <button type="button" class="primary" data-act="new">この設定で配る</button>
+        <button type="button" data-act="retry" title="いまの局と同じ設定・同じ配り方で、最初からやり直します">同じ配りで再挑戦</button>
+        <button type="button" data-act="help">遊び方</button>
+        <button type="button" data-act="cover">表紙へ</button>
+      </div>
+    </section>
+
+    <!-- 歴史制覇編の局：章の規則（変えられない）と、再挑戦・目次 -->
+    <section class="settings camp" id="campBox" aria-label="この章" hidden>
+      <div class="camp-h"><span class="camp-no" id="campNo"></span><b class="camp-name" id="campName"></b></div>
+      <p class="camp-lead" id="campLead"></p>
+      <ul class="camp-rules" id="campRules"></ul>
+      <p class="camp-note">歴史制覇編では、章の規則を変えられません。</p>
+      <div class="actions">
+        <button type="button" data-camp="same">同じ配りで再挑戦</button>
+        <button type="button" data-camp="other">別の配りで挑戦</button>
+        <button type="button" data-camp="toc">目次</button>
+        <button type="button" data-camp="help">遊び方</button>
+      </div>
+    </section>
+
+    <div class="info" id="info"></div>
+  </aside>
+
+  <main class="main">
+    <div class="status" id="status"></div>
+    <div id="board" aria-label="場">
+      <div class="toprow">
+        <div class="pile stock" id="stock" data-drop="stock" role="button" aria-label="山札"></div>
+        <div class="pile waste" id="waste" data-drop="waste"></div>
+        <div class="founds" id="founds"></div>
+      </div>
+      <div class="tableau" id="tableau"></div>
+    </div>
+  </main>
+</div>
+
+<button type="button" class="auto" id="btnAuto" hidden>年表を仕上げる</button>
+<div class="warn" id="warn" hidden>動かせるカードがありません。「戻す」で前の局面に戻るか、新しく配ってください。</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="modal" id="help" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <h2 id="helpTitle">遊び方</h2>
+    <p>トランプのソリティアの<b>数字を「年」</b>に、<b>マークを「地域」</b>に置き換えたカードゲームです。カードを片付けながら、4つの地域の<b>歴史年表</b>を完成させます。</p>
+    <p class="suits" id="helpSuits"></p>
+    <ol class="quick">
+      <li><b>年表</b>（右上の4つの台座）に、地域ごとに<b>古い出来事から順に</b>置きます。空の台座に薄く書いてある出来事（<b>起点</b>）が、最初の1枚です。</li>
+      <li><b>場札</b>では、古い出来事を、<span id="helpStackShort">地域が違う</span>新しい出来事の上に重ねて、裏向きのカードを開いていきます。</li>
+      <li><b>山札</b>はタップで1枚ずつめくります。</li>
+      <li>4つの台座がすべて「<b>完</b>」になればクリア。「年表」ボタンで、並べた年表をいつでも読めます。</li>
+    </ol>
+    <p class="help-op">操作：カードをタップして選び、置き場所をタップ（ドラッグも可）。選んだカードをもう一度タップすると、年表へ送ります。</p>
+    <details class="more">
+      <summary>くわしい規則</summary>
+      <h3>動かし方</h3>
+      <ul>
+        <li><b>場札</b>（いまの重ね方：<span id="helpStackName"></span>）：表向きのカードは、<span id="helpStack"></span>のカードの上に重ねられます（同じ年なら可）。重なったカードはまとめて動かせます。どけると裏向きのカードが開きます。<span id="helpEmpty"></span></li>
+        <li><b>年表</b>（右上の4つの台座）：その組で<b>残っている中で一番古い出来事</b>だけを置けます（同じ年なら順不同）。空の台座には、最初に置く出来事（<b>起点</b>）が薄く書いてあります。まずはそれを探しましょう。台座の下は「残り・伏せ（まだ見えていない枚数）」です。</li>
+        <li><b>山札</b>：タップで1枚めくります。めくり終えたら、もう一度タップで戻します（回数は設定による）。</li>
+      </ul>
+      <h3>年表を見る</h3>
+      <p>「年表」ボタンで、<b>年表に置いたカード</b>をいつでも見られます（途中でも、クリア後でも）。地域別の年表と、4地域を並べた比較年表があります。どの設定でも、正確な年号と正式な出来事名で表示します。まだ置いていないカードは表示しません。年表を見ている間は、経過時間を数えません。</p>
+      <h3>手がかりの表示</h3>
+      <ul>
+        <li>年号「表示」：通し番号（設定でオン）を出すと、年表の台座に「次○」が出ます。番号を出さないときは、いま年表に置けるカードに ▲ が付きます。</li>
+        <li>年号「世紀だけ」「隠す」：通し番号も ▲ も出ません。年代の順をまちがえるとミスになり、そのカードの年号が以後表示されます（色・組のまちがいや、伏せたカードが原因のときはミスになりません）。</li>
+      </ul>
+      <h3>年表を仕上げる（自動完成）</h3>
+      <p>次の<b>両方</b>を満たすと、ボタンが出ます。押すと残りを古い順に年表へ運びます。</p>
+      <ul>
+        <li>共通：裏向きのカードが無い。さらに、山札・捨て札が空か、山札が「何周でも」であること（「3周」「1周」の設定で山札が残っていれば出ません）。</li>
+        <li>年号「表示」：残りが全体の3割以下（40枚なら12枚、30枚なら9枚）。<br>年号「世紀だけ」「隠す」：残りが4枚以下、または山札・捨て札が空で、どの組も残りが1つの列にまとまっているとき。</li>
+      </ul>
+      <h3>設定・戻す</h3>
+      <ul>
+        <li>重ね方は3種類。<b>赤黒交互</b>（赤の組と黒の組を交互に）、<b>異地域</b>（地域が違えば可・標準）、<b>年代順のみ</b>（地域の制限なし）。どれも、古い出来事を新しい出来事の上に重ねます。</li>
+        <li>空いた列は2種類。<b>自由</b>（どのカードでも置ける・標準）と、<b>起点札だけ</b>（各地域で一番新しい出来事＝トランプのキングにあたるカードだけ）。</li>
+        <li>設定はいくつ変えても、すぐには配り直しません。「この設定で配る」でまとめて使います（通し番号だけはすぐ切り替わります）。「同じ配りで再挑戦」は、いまの局と同じ設定・配り方で最初からやり直します。</li>
+        <li>「戻す」は、自由対局では最初の局面まで何手でも（歴史制覇編には回数に限りがある章があります）。戻るのはカードの位置・手数・山札をめくり直した回数です。ミスの回数、一度わかった年号、経過時間は戻りません。</li>
+        <li>配り方は、年号をすべて知っていれば必ず全部並べられるものだけを使います。</li>
+      </ul>
+      <h3>起点札</h3>
+      <p>各地域で<b>一番新しい出来事</b>のカードを「起点札」と呼びます（トランプのキングにあたります）。空いた列の規則が「起点札だけ」の局では、空いた列に置けるのは起点札（と、それを一番下にした束）だけです。起点札は、右上の紋章が真鍮の丸い枠に入っています。</p>
+      <h3>完成札と年表</h3>
+      <p>地域のカードをすべて年表に置くと、台座の下に「<b>完</b>」が出ます。年表ボタンでは、年表に置いたカードだけを、正確な年号と正式な出来事名で読めます。まだ置いていないカードは表示しません（答えが分からないように）。</p>
+    </details>
+    <details class="more">
+      <summary>歴史制覇編</summary>
+      <ul>
+        <li>全五章を順に解き進めます。章をクリアすると次の章が開きます。クリアした章は、何度でも遊べます。</li>
+        <li>章ごとに規則が決まっていて、遊んでいる途中では変えられません。後の章ほど、列が増える・空いた列は起点札だけ・山札は3周まで・「戻す」の回数に限りがある・年号の手がかりが減る、と厳しくなります。</li>
+        <li>動かせるカードが無くなると「手詰まり」を知らせます。「戻す」が残っていれば戻してやり直せます。残っていなければ、その局は敗北です。同じ配りでの再挑戦も、別の配りでの挑戦もできます。失敗しても、開いた章は失われません。</li>
+        <li>どの章の配りも、正しい手順なら最後まで並べられることを確かめてあります。ただし、どう打っても解けるわけではありません。</li>
+        <li>進み具合は、この端末のブラウザにだけ保存されます（ブラウザのデータを消すと消えます）。</li>
+      </ul>
+    </details>
+    <div class="row"><button type="button" class="primary" data-close>閉じる</button></div>
+  </div>
+</div>
+
+<div class="modal" id="clear" hidden>
+  <div class="sheet scroll">
+    <div class="seal" aria-hidden="true">完</div>
+    <h2 class="clear-title">年表 完成</h2>
+    <p class="clear-sub" id="clearStats"></p>
+    <p class="clear-camp" id="clearCamp" hidden></p>
+    <div class="row clear-views">
+      <button type="button" class="primary" data-open-tl="region">地域別の年表を見る</button>
+      <button type="button" class="primary" data-open-tl="compare">比較年表を見る</button>
+    </div>
+    <ol class="chrono" id="clearList"></ol>
+    <div class="row">
+      <button type="button" id="btnAgain">次の一局</button>
+      <button type="button" id="btnClearToc" hidden>目次</button>
+      <button type="button" data-close>盤面を見る</button>
+    </div>
+  </div>
+</div>
+
+<!-- 年表の閲覧。中身は年表に置いたカードだけから作る（js/ui.js の renderTimeline） -->
+<div class="modal tl" id="timeline" hidden>
+  <div class="sheet tl-sheet" role="dialog" aria-modal="true" aria-labelledby="tlTitle">
+    <header class="tl-head">
+      <h2 id="tlTitle">年表</h2>
+      <span class="tl-sub" id="tlSub"></span>
+      <button type="button" class="tl-x" data-tl-close aria-label="閉じる">×</button>
+    </header>
+    <nav class="tl-tabs" aria-label="年表の種類">
+      <button type="button" data-view="region">地域別</button><button type="button" data-view="compare">比較年表</button>
+    </nav>
+    <nav class="tl-suits" id="tlSuits" aria-label="地域"></nav>
+    <div class="tl-body" id="tlBody"></div>
+    <footer class="tl-foot"><span class="tl-clock" id="tlClock" hidden>見ている間は、経過時間を数えません</span><button type="button" class="primary" data-tl-close>ゲームに戻る</button></footer>
+  </div>
+</div>
+
+<!-- 表紙（v1.0）：自由対局と歴史制覇編を選ぶ -->
+<div class="cover" id="cover" hidden>
+  <div class="cover-in" role="dialog" aria-modal="true" aria-labelledby="coverTitle">
+    <div class="cover-rose" aria-hidden="true"></div>
+    <p class="cover-kicker">Historia</p>
+    <h1 class="cover-title" id="coverTitle">歴史カード・ソリティア</h1>
+    <p class="cover-sub">― 歴史をほどく ―</p>
+    <p class="cover-lead"><span>トランプのソリティアの「数字」を「年」に、「マーク」を「地域」に。</span><span>カードを片付けながら、四つの地域の年表を完成させます。</span></p>
+    <div class="cover-btns">
+      <button type="button" class="cover-btn main" data-cover="camp"><b>歴史制覇編</b><small id="coverCamp">全五章を順に解き進める</small></button>
+      <button type="button" class="cover-btn" data-cover="free"><b>自由対局</b><small>設定を選んで、気軽に一局</small></button>
+    </div>
+    <div class="cover-links"><button type="button" data-cover="help">遊び方</button><span aria-hidden="true">・</span><button type="button" data-cover="about">この作品について</button></div>
+    <p class="cover-ver">v1.0</p>
+  </div>
+</div>
+
+<!-- 歴史制覇編の目次（v1.0） -->
+<div class="modal" id="stages" hidden>
+  <div class="sheet toc" role="dialog" aria-modal="true" aria-labelledby="tocTitle">
+    <h2 id="tocTitle">歴史制覇編<small>目次</small></h2>
+    <p class="toc-lead">五つの章を順に解き進めます。章をクリアすると、次の章が開きます。</p>
+    <p class="toc-done" id="tocDone" hidden></p>
+    <ol class="toc-list" id="tocList"></ol>
+    <p class="toc-note">どの章の配りも、正しい手順なら最後まで並べられることを確かめてあります（どう打っても解けるわけではありません）。</p>
+    <div class="row"><button type="button" data-toc="cover">表紙へ</button><button type="button" class="primary" data-toc="back" id="tocBack">盤面に戻る</button></div>
+  </div>
+</div>
+
+<!-- 手詰まり・敗北（v1.0・歴史制覇編） -->
+<div class="modal" id="defeat" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="defeatTitle">
+    <div class="seal seal-dark" id="defeatSeal" aria-hidden="true">止</div>
+    <h2 id="defeatTitle">手詰まり</h2>
+    <p id="defeatText"></p>
+    <div class="row">
+      <button type="button" class="primary" data-def="undo" id="defUndo">1手戻す</button>
+      <button type="button" data-def="same">同じ配りで再挑戦</button>
+      <button type="button" data-def="other">別の配りで挑戦</button>
+    </div>
+    <div class="row slim"><button type="button" data-def="toc">目次</button><button type="button" data-def="board">盤面を見る</button></div>
+  </div>
+</div>
+
+<!-- 全章制覇（v1.0） -->
+<div class="modal conq-m" id="conquest" hidden>
+  <div class="sheet conq" role="dialog" aria-modal="true" aria-labelledby="conqTitle">
+    <div class="conq-rose" aria-hidden="true"></div>
+    <p class="conq-kicker">全五章</p>
+    <h2 class="conq-title" id="conqTitle">歴史制覇</h2>
+    <div class="conq-seal" aria-hidden="true">制覇</div>
+    <p class="conq-sub">四つの地域の歴史を、すべてほどきました。</p>
+    <ol class="conq-list" id="conqList"></ol>
+    <p class="conq-date" id="conqDate"></p>
+    <div class="row" id="conqViews"><button type="button" class="primary" data-open-tl="compare">最後の章の比較年表を見る</button></div>
+    <div class="row slim"><button type="button" data-conq="toc">目次</button><button type="button" data-conq="cover">表紙へ</button><button type="button" data-conq="board">盤面を見る</button></div>
+  </div>
+</div>
+
+<!-- この作品について（v1.0） -->
+<div class="modal" id="about" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+    <h2 id="aboutTitle">この作品について</h2>
+    <dl class="about">
+      <dt>作品</dt><dd>歴史カード・ソリティア ― 歴史をほどく ―　v1.0</dd>
+      <dt>作者</dt><dd>ChalkDust（企画・監修。「歴史タイムライン・ソリティア」の作者）</dd>
+      <dt>制作</dt><dd>作者の企画をもとに、AI（Anthropic の Claude）がプログラムを作成しました。第三者の点検に AI（OpenAI の ChatGPT）を使っています。</dd>
+      <dt>カードの内容</dt><dd>「歴史タイムライン・ソリティア」のカードデータを使っています。年号・出来事名・解説は AI が作成し、AI どうしで点検したもので、教科書・資料集との照合は済んでいません。授業などで使うときは、内容を確かめてください。</dd>
+      <dt>図柄・文字</dt><dd>カードの模様・地域の紋章・羅針図は、すべて本作のためにプログラム（SVG）で描いたものです。外部の画像・フォント・ライブラリは使っていません（文字は端末に入っている書体で表示します）。</dd>
+      <dt>利用条件</dt><dd>© 2026 ChalkDust. All rights reserved. 個人で遊ぶこと、学校の授業・家庭学習などで営利を目的とせずに使うことは自由です。作者の許可なく、商用利用・再配布（改変したものを含む）をすることはできません。</dd>
+      <dt>保存と通信</dt><dd>設定・記録・歴史制覇編の進み具合は、この端末のブラウザにだけ保存します。名前などの個人情報は集めません。外部との通信もしません。</dd>
+    </dl>
+    <div class="row"><button type="button" data-reset-camp>制覇編の進み具合を消す</button><button type="button" class="primary" data-close>閉じる</button></div>
+  </div>
+</div>
+
+<script src="data/cards.js"></script>
+<script src="data/backup_deals.js"></script>
+<script src="data/stage_deals.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/campaign.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
